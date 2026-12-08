@@ -1,5 +1,19 @@
 # Git Commit & Workflow Guidelines
 
+## 0. Branching & Pull Request Workflow
+
+1. **Always branch from up-to-date `develop`**:
+   - Before creating any new branch to write code, always switch to `develop` and pull the latest changes first:
+     ```bash
+     git checkout develop
+     git pull origin develop
+     git checkout -b <type>/<short-topic>
+     ```
+   - Never branch off stale local branches or `main` for regular feature/fix development.
+2. **Open PR back into `develop` after user confirmation**:
+   - Do not push or open a Pull Request until the user explicitly confirms that the work is complete.
+   - Once confirmed, push the feature branch to `origin` and open a Pull Request targeting `develop` as the base branch (not `main`, unless explicitly requested).
+
 ## 1. Commit message format
 
 Use Conventional Commits:
