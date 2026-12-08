@@ -44,3 +44,32 @@ Transaction-Fraud-Detection-Platform/
 ├── scripts/                        # Các script chạy pipeline từ CLI
 └── tests/                          # Unit tests
 ```
+
+## Hướng dẫn Chạy Full-Stack Local (PostgreSQL + FastAPI + React UI)
+
+### 1. Khởi chạy PostgreSQL 16 (3-Tier Schema)
+```bash
+docker compose up -d postgres
+uv sync
+uv run python scripts/init_db.py
+```
+
+### 2. Khởi chạy Backend FastAPI (`http://localhost:8000`)
+```bash
+uv run python scripts/run_app.py --reload
+```
+*(Tài liệu Swagger OpenAPI tự động tại `http://localhost:8000/docs`)*
+
+### 3. Khởi chạy Frontend Dashboard (`http://localhost:5173`)
+```bash
+cd app/ui
+npm ci
+npm run dev
+```
+
+### 4. Kiểm tra Chất lượng Code & Tests
+```bash
+uv run ruff check preprocessing src database app scripts tests
+uv run pytest -v
+npm --prefix app/ui run build
+```
