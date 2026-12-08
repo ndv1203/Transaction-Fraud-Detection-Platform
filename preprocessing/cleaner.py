@@ -1,79 +1,166 @@
 """Data cleaning, schema standardization, and timestamp parsing for Sparkov data."""
 
-from typing import Any
+from __future__ import annotations
+
+from collections.abc import Sequence
 
 import pandas as pd
 
-from fraud_detection.config import load_config
 from fraud_detection.utils.logger import get_logger
 
 logger = get_logger(__name__)
 
+DEFAULT_RENAME_COLS: dict[str, str] = {
+    "state": "state_code",
+    "long": "lon",
+    "merch_long": "merch_lon",
+}
+
+DEFAULT_DROP_COLS: tuple[str, ...] = ("Unnamed: 0", "first", "last", "street")
+
+
+def standardize_column_names(
+    df: pd.DataFrame,
+    rename_map: dict[str, str] | None = None,
+) -> pd.DataFrame:
+    """Rename columns that conflict with SQL reserved keywords or conventions.
+
+    Args:
+        df: Input transaction DataFrame.
+        rename_map: Optional rename mapping. Defaults to
+            `state -> state_code`, `long -> lon`, `merch_long -> merch_lon`.
+
+    Returns:
+        DataFrame with standardized column names.
+    """
+    mapping = rename_map if rename_map is not None else DEFAULT_RENAME_COLS
+    active_map = {k: v for k, v in mapping.items() if k in df.columns}
+    if active_map:
+        df = df.rename(columns=active_map)
+    return df
+
+
+def drop_unused_columns(
+    df: pd.DataFrame,
+    drop_cols: Sequence[str] | None = None,
+) -> pd.DataFrame:
+    """Drop index or PII columns configured for removal.
+
+    Args:
+        df: Input transaction DataFrame.
+        drop_cols: Column names to drop. Defaults to `DEFAULT_DROP_COLS`.
+
+    Returns:
+        DataFrame with specified columns removed.
+    """
+    cols_to_drop = (
+        list(drop_cols) if drop_cols is not None else list(DEFAULT_DROP_COLS)
+    )
+    existing = [c for c in cols_to_drop if c in df.columns]
+    if existing:
+        df = df.drop(columns=existing)
+    return df
+
+
+def standardize_timestamps(
+    df: pd.DataFrame,
+    timestamp_col: str = "trans_date_trans_time",
+    dob_col: str = "dob",
+) -> pd.DataFrame:
+    """Ensure transaction timestamp and date of birth columns are datetime.
+
+    Args:
+        df: Input transaction DataFrame.
+        timestamp_col: Event timestamp column name.
+        dob_col: Cardholder date of birth column name.
+
+    Returns:
+        DataFrame with parsed datetime columns.
+    """
+    out = df.copy()
+    if timestamp_col in out.columns and not pd.api.types.is_datetime64_any_dtype(
+        out[timestamp_col]
+    ):
+        out[timestamp_col] = pd.to_datetime(out[timestamp_col], errors="coerce")
+    if dob_col in out.columns and not pd.api.types.is_datetime64_any_dtype(
+        out[dob_col]
+    ):
+        out[dob_col] = pd.to_datetime(out[dob_col], errors="coerce")
+    return out
+
+
+def deduplicate_transactions(
+    df: pd.DataFrame,
+    id_col: str = "trans_num",
+    keep: str = "first",
+) -> pd.DataFrame:
+    """Deduplicate transactions by unique business key (`trans_num`).
+
+    Args:
+        df: Input transaction DataFrame.
+        id_col: Unique transaction identifier column name.
+        keep: Which duplicate to keep (`"first"`, `"last"`, or `False`).
+
+    Returns:
+        Deduplicated DataFrame with reset index.
+    """
+    if id_col not in df.columns:
+        return df
+    before = len(df)
+    deduped = df.drop_duplicates(subset=[id_col], keep=keep).reset_index(drop=True)
+    removed = before - len(deduped)
+    if removed > 0:
+        logger.warning("Removed %d duplicate transaction rows by '%s'.", removed, id_col)
+    return deduped
+
 
 def clean_transactions(
     df: pd.DataFrame,
-    config: dict[str, Any] | None = None,
+    *,
+    rename_map: dict[str, str] | None = None,
+    drop_cols: Sequence[str] | None = ("Unnamed: 0",),
+    drop_pii: bool = False,
+    deduplicate: bool = True,
+    sort_chronologically: bool = True,
+    id_col: str = "trans_num",
+    timestamp_col: str = "trans_date_trans_time",
+    unix_time_col: str = "unix_time",
 ) -> pd.DataFrame:
-    """Clean and standardize raw Sparkov transaction data.
-
-    Performs the following operations in-place where possible to minimize RAM:
-    1. Drops redundant index columns (`Unnamed: 0`) if present.
-    2. Renames SQL-reserved column names (`state` -> `state_code`,
-       `long` -> `lon`, `merch_long` -> `merch_lon`).
-    3. Parses `trans_date_trans_time` and `dob` into datetime objects.
-    4. Removes duplicate transactions based on the unique `trans_num` key.
-    5. Sorts transactions chronologically by `unix_time` to prepare for
-       time-window feature engineering and out-of-time splitting.
+    """Execute core data cleaning and standardization steps on a DataFrame.
 
     Args:
-        df: Raw transaction DataFrame loaded from `data/raw/`.
-        config: Project configuration dictionary. If `None`, loads default
-            configuration from `configs/config.yaml`.
+        df: Input transaction DataFrame.
+        rename_map: Column rename mapping (defaults to `state -> state_code`,
+            `long -> lon`, `merch_long -> merch_lon`).
+        drop_cols: Columns to drop immediately (defaults to `("Unnamed: 0",)`).
+        drop_pii: If `True`, also drops PII columns (`first`, `last`, `street`).
+        deduplicate: Whether to drop duplicate rows based on `id_col`.
+        sort_chronologically: Whether to sort rows by `(unix_time, id_col)`.
+        id_col: Transaction unique business identifier column.
+        timestamp_col: Event timestamp column name.
+        unix_time_col: Unix epoch timestamp column name.
 
     Returns:
-        Cleaned and chronologically sorted `pandas.DataFrame`.
+        Cleaned and standardized `pandas.DataFrame`.
     """
-    cfg = config or load_config()
-    prep_cfg = cfg["preprocessing"]
+    out = df.copy()
+    out = standardize_column_names(out, rename_map=rename_map)
 
-    # Drop Unnamed: 0 if it was not already excluded during CSV loading.
-    if "Unnamed: 0" in df.columns:
-        df = df.drop(columns=["Unnamed: 0"])
+    effective_drop: list[str] = list(drop_cols) if drop_cols is not None else []
+    if drop_pii:
+        for col in DEFAULT_DROP_COLS:
+            if col not in effective_drop:
+                effective_drop.append(col)
 
-    # Rename columns that collide with SQL keywords for end-to-end consistency.
-    rename_map: dict[str, str] = prep_cfg.get("rename_cols", {})
-    if rename_map:
-        df = df.rename(columns=rename_map)
+    out = drop_unused_columns(out, drop_cols=effective_drop)
+    out = standardize_timestamps(out, timestamp_col=timestamp_col)
 
-    id_col = prep_cfg["id_col"]
-    timestamp_col = prep_cfg["timestamp_col"]
-    unix_time_col = prep_cfg["unix_time_col"]
+    if deduplicate:
+        out = deduplicate_transactions(out, id_col=id_col)
 
-    # Deduplicate by transaction ID before sorting.
-    initial_rows = len(df)
-    df = df.drop_duplicates(subset=[id_col], keep="first")
-    dropped_dups = initial_rows - len(df)
-    if dropped_dups > 0:
-        logger.info("Removed %d duplicate transaction rows.", dropped_dups)
+    if sort_chronologically and unix_time_col in out.columns and id_col in out.columns:
+        out = out.sort_values(
+            by=[unix_time_col, id_col], kind="mergesort"
+        ).reset_index(drop=True)
 
-    # Parse datetime columns for temporal feature extraction and age calculation.
-    if timestamp_col in df.columns:
-        df[timestamp_col] = pd.to_datetime(
-            df[timestamp_col], format="%Y-%m-%d %H:%M:%S"
-        )
-    if "dob" in df.columns:
-        df["dob"] = pd.to_datetime(df["dob"], format="%Y-%m-%d")
-
-    # Sort chronologically to guarantee causal ordering for rolling velocity features.
-    if unix_time_col in df.columns:
-        df = df.sort_values(by=[unix_time_col, id_col], kind="mergesort").reset_index(
-            drop=True
-        )
-
-    mem_mb = df.memory_usage(deep=True).sum() / (1024**2)
-    logger.info(
-        "Finished cleaning DataFrame: shape=%s, memory=%.2f MB",
-        df.shape,
-        mem_mb,
-    )
-    return df
+    return out

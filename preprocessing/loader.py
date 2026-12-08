@@ -1,19 +1,22 @@
 """Data loading, Google Drive archive extraction, and memory-optimized I/O."""
 
+from __future__ import annotations
+
 import shutil
 import zipfile
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
 import gdown
 import pandas as pd
 
-from fraud_detection.config import PROJECT_ROOT, load_config
+from fraud_detection.config import Settings, load_config
 from fraud_detection.utils.logger import get_logger
 
 logger = get_logger(__name__)
 
-# Downcast numeric types during CSV parsing to keep peak memory under ~300MB on 8GB RAM.
+# Downcast numeric types during CSV parsing to keep peak memory safe on 8GB RAM.
 SPARKOV_DTYPE_MAP: dict[str, str] = {
     "cc_num": "string",
     "merchant": "category",
@@ -25,9 +28,11 @@ SPARKOV_DTYPE_MAP: dict[str, str] = {
     "street": "string",
     "city": "string",
     "state": "category",
+    "state_code": "category",
     "zip": "string",
     "lat": "float32",
     "long": "float32",
+    "lon": "float32",
     "city_pop": "int32",
     "job": "category",
     "dob": "string",
@@ -35,42 +40,37 @@ SPARKOV_DTYPE_MAP: dict[str, str] = {
     "unix_time": "int64",
     "merch_lat": "float32",
     "merch_long": "float32",
+    "merch_lon": "float32",
     "is_fraud": "int8",
 }
 
 
 def download_and_extract_raw_data(
-    config: dict[str, Any] | None = None,
+    settings: Settings | None = None,
     force_download: bool = False,
 ) -> tuple[Path, Path]:
     """Download the Sparkov zip archive from Google Drive and extract CSV files.
 
     Checks whether `fraudTrain.csv` and `fraudTest.csv` already exist in
-    `data/raw/` before downloading to prevent duplicate downloads or overwrites.
+    `data/raw/` before downloading to prevent duplicate downloads.
 
     Args:
-        config: Project configuration dictionary. If `None`, loads default
-            configuration from `configs/config.yaml`.
-        force_download: Whether to re-download and re-extract even if raw CSV
-            files already exist on disk. Defaults to `False`.
+        settings: Optional loaded `Settings` object. Loads default config if `None`.
+        force_download: Whether to re-download even if raw CSV files exist on disk.
 
     Returns:
-        A tuple of `(train_csv_path, test_csv_path)` pointing to the extracted
-        files inside `data/raw/`.
+        Tuple of `(train_csv_path, test_csv_path)` inside `data/raw/`.
 
     Raises:
-        RuntimeError: If the download fails or expected CSV files are missing
-            after archive extraction.
+        RuntimeError: If downloading or archive extraction fails.
     """
-    cfg = config or load_config()
-    raw_dir = PROJECT_ROOT / cfg["paths"]["raw_data"]
+    cfg = settings if settings is not None else load_config()
+    raw_dir = cfg.paths.raw_data
     raw_dir.mkdir(parents=True, exist_ok=True)
 
-    source_cfg = cfg["data_source"]
-    train_csv_path = raw_dir / source_cfg["train_csv"]
-    test_csv_path = raw_dir / source_cfg["test_csv"]
+    train_csv_path = raw_dir / cfg.data_source.train_csv
+    test_csv_path = raw_dir / cfg.data_source.test_csv
 
-    # Skip download and extraction if both raw CSV files already exist on disk.
     if not force_download and train_csv_path.exists() and test_csv_path.exists():
         logger.info(
             "Raw dataset files already exist in %s. Skipping download.",
@@ -78,8 +78,8 @@ def download_and_extract_raw_data(
         )
         return train_csv_path, test_csv_path
 
-    archive_path = raw_dir / source_cfg["archive_name"]
-    file_id = source_cfg["gdrive_file_id"]
+    archive_path = raw_dir / cfg.data_source.archive_name
+    file_id = cfg.data_source.gdrive_file_id
 
     if not archive_path.exists() or force_download:
         logger.info(
@@ -103,17 +103,17 @@ def download_and_extract_raw_data(
         for member in zip_ref.infolist():
             if member.is_dir():
                 continue
-            # Flatten nested directory structures inside the zip into data/raw/.
             target_filename = Path(member.filename).name
             if not target_filename:
                 continue
             target_path = raw_dir / target_filename
-            with zip_ref.open(member) as source_stream, target_path.open(
-                "wb"
-            ) as target_file:
+            with (
+                zip_ref.open(member) as source_stream,
+                target_path.open("wb") as target_file,
+            ):
                 shutil.copyfileobj(source_stream, target_file)
 
-    if source_cfg.get("remove_zip_after_extract", True) and archive_path.exists():
+    if cfg.data_source.remove_zip_after_extract and archive_path.exists():
         logger.info(
             "Removing temporary zip archive %s to save disk space.",
             archive_path,
@@ -135,75 +135,130 @@ def download_and_extract_raw_data(
     return train_csv_path, test_csv_path
 
 
-def load_raw_csv(csv_path: Path | str, nrows: int | None = None) -> pd.DataFrame:
-    """Load a raw Sparkov CSV file with memory-efficient data types.
+def load_raw_csv(
+    file_path: str | Path,
+    *,
+    dtype_map: dict[str, str] | None = None,
+    usecols: Sequence[str] | Callable[[str], bool] | None = None,
+    nrows: int | None = None,
+    parse_dates: bool = True,
+) -> pd.DataFrame:
+    """Load a raw Sparkov CSV file with memory-optimized data types.
 
     Args:
-        csv_path: Path to the CSV file (`fraudTrain.csv` or `fraudTest.csv`).
-        nrows: Optional maximum number of rows to read (useful for quick testing).
-
-    Returns:
-        A `pandas.DataFrame` with downcasted numeric and categorical columns.
-
-    Raises:
-        FileNotFoundError: If `csv_path` does not exist.
-    """
-    resolved_path = Path(csv_path)
-    if not resolved_path.exists():
-        raise FileNotFoundError(f"CSV file not found: {resolved_path}")
-
-    logger.info("Loading CSV file from %s...", resolved_path)
-    # Exclude 'Unnamed: 0' index column during read to avoid allocating extra memory.
-    df = pd.read_csv(
-        resolved_path,
-        dtype=SPARKOV_DTYPE_MAP,
-        usecols=lambda col: col != "Unnamed: 0",
-        nrows=nrows,
-        low_memory=False,
-    )
-    mem_mb = df.memory_usage(deep=True).sum() / (1024**2)
-    logger.info(
-        "Loaded %s: shape=%s, memory=%.2f MB",
-        resolved_path.name,
-        df.shape,
-        mem_mb,
-    )
-    return df
-
-
-def save_parquet(df: pd.DataFrame, output_path: Path | str) -> Path:
-    """Save a DataFrame to disk in Apache Parquet format.
-
-    Args:
-        df: DataFrame to persist.
-        output_path: Destination file path (`.parquet`).
-
-    Returns:
-        Resolved `Path` to the written Parquet file.
-    """
-    resolved_path = Path(output_path)
-    resolved_path.parent.mkdir(parents=True, exist_ok=True)
-    df.to_parquet(resolved_path, engine="pyarrow", compression="snappy", index=False)
-    logger.info("Saved Parquet file to %s (shape=%s)", resolved_path, df.shape)
-    return resolved_path
-
-
-def load_parquet(parquet_path: Path | str) -> pd.DataFrame:
-    """Load a DataFrame from an Apache Parquet file.
-
-    Args:
-        parquet_path: Path to the `.parquet` file.
+        file_path: Path to the CSV file (`fraudTrain.csv` or `fraudTest.csv`).
+        dtype_map: Optional custom column dtype mapping. Defaults to
+            `SPARKOV_DTYPE_MAP`.
+        usecols: Optional sequence of column names or predicate to filter columns.
+        nrows: Optional limit on the number of rows to read.
+        parse_dates: Whether to parse `trans_date_trans_time` and `dob`.
 
     Returns:
         Loaded `pandas.DataFrame`.
 
     Raises:
-        FileNotFoundError: If `parquet_path` does not exist.
+        FileNotFoundError: If `file_path` does not exist.
     """
-    resolved_path = Path(parquet_path)
-    if not resolved_path.exists():
-        raise FileNotFoundError(f"Parquet file not found: {resolved_path}")
+    path = Path(file_path)
+    if not path.exists():
+        raise FileNotFoundError(f"Raw CSV file not found: {path}")
 
-    df = pd.read_parquet(resolved_path, engine="pyarrow")
-    logger.info("Loaded Parquet file from %s (shape=%s)", resolved_path, df.shape)
+    effective_dtypes = dtype_map if dtype_map is not None else SPARKOV_DTYPE_MAP
+    logger.info("Loading raw CSV from %s (nrows=%s)...", path, nrows)
+
+    df = pd.read_csv(
+        path,
+        dtype=effective_dtypes,
+        usecols=usecols,
+        nrows=nrows,
+        low_memory=False,
+    )
+
+    if parse_dates:
+        if (
+            "trans_date_trans_time" in df.columns
+            and not pd.api.types.is_datetime64_any_dtype(df["trans_date_trans_time"])
+        ):
+            df["trans_date_trans_time"] = pd.to_datetime(
+                df["trans_date_trans_time"],
+                format="%Y-%m-%d %H:%M:%S",
+                errors="coerce",
+            )
+        if "dob" in df.columns and not pd.api.types.is_datetime64_any_dtype(df["dob"]):
+            df["dob"] = pd.to_datetime(df["dob"], format="%Y-%m-%d", errors="coerce")
+
+    mem_mb = df.memory_usage(deep=True).sum() / (1024**2)
+    logger.info(
+        "Loaded %s rows x %s cols from %s (%.2f MB).",
+        f"{len(df):,}",
+        df.shape[1],
+        path.name,
+        mem_mb,
+    )
+    return df
+
+
+def save_parquet(
+    df: pd.DataFrame,
+    file_path: str | Path,
+    *,
+    compression: str = "snappy",
+    index: bool = False,
+    **kwargs: Any,
+) -> Path:
+    """Save a DataFrame to Apache Parquet format.
+
+    Args:
+        df: DataFrame to persist.
+        file_path: Destination `.parquet` path.
+        compression: Parquet compression codec. Defaults to `"snappy"`.
+        index: Whether to write the DataFrame index. Defaults to `False`.
+        **kwargs: Additional keyword arguments forwarded to `DataFrame.to_parquet`.
+
+    Returns:
+        Resolved `Path` to the written Parquet file.
+    """
+    path = Path(file_path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    df.to_parquet(
+        path, engine="pyarrow", compression=compression, index=index, **kwargs
+    )
+    logger.info(
+        "Saved DataFrame (%s rows x %s cols) to %s.",
+        f"{len(df):,}",
+        df.shape[1],
+        path,
+    )
+    return path
+
+
+def load_parquet(
+    file_path: str | Path,
+    *,
+    columns: Sequence[str] | None = None,
+    **kwargs: Any,
+) -> pd.DataFrame:
+    """Load a DataFrame from an Apache Parquet file.
+
+    Args:
+        file_path: Path to the `.parquet` file.
+        columns: Optional subset of column names to read.
+        **kwargs: Additional keyword arguments forwarded to `pandas.read_parquet`.
+
+    Returns:
+        Loaded `pandas.DataFrame`.
+
+    Raises:
+        FileNotFoundError: If `file_path` does not exist.
+    """
+    path = Path(file_path)
+    if not path.exists():
+        raise FileNotFoundError(f"Parquet file not found: {path}")
+    df = pd.read_parquet(path, engine="pyarrow", columns=columns, **kwargs)
+    logger.info(
+        "Loaded Parquet (%s rows x %s cols) from %s.",
+        f"{len(df):,}",
+        df.shape[1],
+        path,
+    )
     return df
