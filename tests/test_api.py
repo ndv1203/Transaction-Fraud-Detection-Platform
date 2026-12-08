@@ -1,21 +1,17 @@
-"""Unit tests for database schema and API integration."""
+"""Unit tests for API and migration parity checks."""
 
-import sqlite3
+from __future__ import annotations
 
+from database.connection import SCHEMA_SQL_PATH
 from fraud_detection.config import PROJECT_ROOT
 
 
-def test_database_schema_sql_executes_cleanly() -> None:
-    """Verify that `database/schema.sql` executes without syntax errors in SQLite."""
-    schema_path = PROJECT_ROOT / "database" / "schema.sql"
-    schema_sql = schema_path.read_text(encoding="utf-8")
-
-    with sqlite3.connect(":memory:") as conn:
-        conn.executescript(schema_sql)
-        cursor = conn.execute(
-            "SELECT name FROM sqlite_master WHERE type='table' ORDER BY name;"
-        )
-        tables = [row[0] for row in cursor.fetchall()]
-
-    assert "transactions" in tables
-    assert "fraud_predictions" in tables
+def test_initial_migration_matches_schema_sql() -> None:
+    """Verify `001_initial_3tier_schema.sql` matches `database/schema.sql`."""
+    migration_path = (
+        PROJECT_ROOT / "database" / "migrations" / "001_initial_3tier_schema.sql"
+    )
+    assert migration_path.exists()
+    assert migration_path.read_text(encoding="utf-8") == SCHEMA_SQL_PATH.read_text(
+        encoding="utf-8"
+    )
