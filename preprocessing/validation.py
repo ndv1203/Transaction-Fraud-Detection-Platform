@@ -72,15 +72,18 @@ def validate_transactions(
     require_target: bool = False,
     target_col: str = "is_fraud",
 ) -> ValidationReport:
-    """Validate a standardized transaction DataFrame and split into valid vs. rejected rows.
+    """Validate a standardized transaction DataFrame into valid vs. rejected rows.
 
     Validation rules checked:
-        1. Required columns exist and are non-null (`trans_num`, `cc_num`, `amt`, `unix_time`, `trans_date_trans_time`).
+        1. Required columns exist and are non-null (`trans_num`, `cc_num`,
+           `amt`, `unix_time`, `trans_date_trans_time`).
         2. `amt > 0` (strictly positive transaction amount).
-        3. Valid geographic coordinates: `lat, merch_lat in [-90, 90]`, `lon, merch_lon in [-180, 180]`.
+        3. Valid geographic coordinates: `lat, merch_lat in [-90, 90]`,
+           `lon, merch_lon in [-180, 180]`.
         4. `unix_time > 0`.
-        5. Optional target check: `is_fraud in {0, 1}` when `require_target=True` or column is present.
-        6. Uniqueness of `trans_num` within the batch (subsequent duplicates are quarantined).
+        5. Optional target check: `is_fraud in {0, 1}` when `require_target=True`
+           or column is present.
+        6. Uniqueness of `trans_num` within the batch (duplicates are quarantined).
 
     Args:
         df: Standardized transaction DataFrame (after column renaming).
@@ -90,8 +93,8 @@ def validate_transactions(
         target_col: Target label column name (`is_fraud`).
 
     Returns:
-        ValidationReport containing `valid_df`, `rejected_df` (with `validation_errors` column),
-        and aggregated error counts.
+        ValidationReport containing `valid_df`, `rejected_df`
+        (with `validation_errors` column), and aggregated error counts.
     """
     input_count = len(df)
     expected = list(required_cols)
@@ -129,7 +132,15 @@ def validate_transactions(
     # Track per-row boolean violation masks
     rule_masks: dict[str, pd.Series] = {}
 
-    critical_not_null = [id_col, "cc_num", "merchant", "category", "amt", "unix_time", "trans_date_trans_time"]
+    critical_not_null = [
+        id_col,
+        "cc_num",
+        "merchant",
+        "category",
+        "amt",
+        "unix_time",
+        "trans_date_trans_time",
+    ]
     for col in critical_not_null:
         if col in df.columns:
             mask = df[col].isna()
@@ -199,7 +210,9 @@ def validate_transactions(
     # Build per-row list of triggered validation error strings for rejected rows
     row_errors: list[list[str]] = []
     for idx in rejected_df.index:
-        errs = [rule_name for rule_name, mask in rule_masks.items() if bool(mask.loc[idx])]
+        errs = [
+            rule_name for rule_name, mask in rule_masks.items() if bool(mask.loc[idx])
+        ]
         row_errors.append(errs)
     rejected_df["validation_errors"] = row_errors
     rejected_df = rejected_df.reset_index(drop=True)

@@ -110,7 +110,9 @@ def deduplicate_transactions(
     deduped = df.drop_duplicates(subset=[id_col], keep=keep).reset_index(drop=True)
     removed = before - len(deduped)
     if removed > 0:
-        logger.warning("Removed %d duplicate transaction rows by '%s'.", removed, id_col)
+        logger.warning(
+            "Removed %d duplicate transaction rows by '%s'.", removed, id_col
+        )
     return deduped
 
 

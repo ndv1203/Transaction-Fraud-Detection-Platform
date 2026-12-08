@@ -1,4 +1,4 @@
-"""End-to-end preprocessing pipeline orchestration (Load -> Clean -> Validate -> Save Interim)."""
+"""End-to-end preprocessing pipeline orchestration (Load -> Clean -> Validate)."""
 
 from __future__ import annotations
 
@@ -34,22 +34,23 @@ def process_raw_file(
     drop_pii: bool = False,
     nrows: int | None = None,
 ) -> BatchPreprocessingResult:
-    """Load a raw Sparkov CSV file, standardize columns, validate data quality, and save to Parquet.
+    """Load raw Sparkov CSV, standardize columns, validate quality, and save Parquet.
 
     Args:
-        csv_path: Path to raw CSV (e.g., data/raw/fraudTrain.csv).
-        output_parquet_path: Optional destination Parquet path (e.g., data/interim/train_cleaned.parquet).
+        csv_path: Path to raw CSV (e.g., `data/raw/fraudTrain.csv`).
+        output_parquet_path: Optional destination Parquet path
+            (e.g., `data/interim/train_cleaned.parquet`).
         settings: Optional loaded project Settings.
-        drop_pii: Whether to drop PII columns (`first`, `last`, `street`) before saving.
+        drop_pii: Whether to drop PII columns (`first`, `last`, `street`).
         nrows: Optional row limit for quick testing.
 
     Returns:
-        BatchPreprocessingResult with cleaned valid DataFrame and validation report.
+        BatchPreprocessingResult with cleaned valid DataFrame and report.
     """
     cfg = settings if settings is not None else load_config()
     raw_df = load_raw_csv(csv_path, nrows=nrows)
 
-    # Standardize column names and timestamps first; keep duplicates so validator can count & quarantine them
+    # Standardize columns/timestamps first; keep duplicates so validator quarantines.
     standardized_df = clean_transactions(
         raw_df,
         rename_map=cfg.preprocessing.rename_cols,

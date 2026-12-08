@@ -1,4 +1,4 @@
-"""Dataset splitting utilities (chronological / Out-of-Time splitting for zero leakage)."""
+"""Dataset splitting utilities (Out-of-Time chronological split for zero leakage)."""
 
 from __future__ import annotations
 
@@ -31,14 +31,15 @@ def temporal_train_val_split(
     id_col: str = "trans_num",
     card_col: str = "cc_num",
 ) -> TemporalSplitResult:
-    """Split a transaction dataset chronologically into Train and Out-of-Time Validation sets.
+    """Split transactions chronologically into Train and Out-of-Time Validation sets.
 
     Ensures zero temporal leakage: every record in `train_df` occurs on or before the
     temporal split boundary, and every record in `val_df` occurs on or after it.
 
     Args:
         df: Cleaned transaction DataFrame.
-        val_size: Fraction of the latest transactions assigned to the validation split (0 < val_size < 1).
+        val_size: Fraction of latest transactions assigned to validation
+            (`0 < val_size < 1`).
         unix_time_col: Column containing Unix epoch timestamp in seconds.
         timestamp_col: Optional datetime column for human-readable cutoff logging.
         id_col: Tie-breaker transaction identifier column for deterministic ordering.
@@ -50,9 +51,13 @@ def temporal_train_val_split(
     if not (0.0 < val_size < 1.0):
         raise ValueError(f"val_size must be strictly between 0 and 1, got {val_size}")
     if len(df) < 2:
-        raise ValueError("DataFrame must contain at least 2 rows to perform a train/val split.")
+        raise ValueError(
+            "DataFrame must contain at least 2 rows to perform a train/val split."
+        )
     if unix_time_col not in df.columns:
-        raise ValueError(f"Column '{unix_time_col}' is required for chronological splitting.")
+        raise ValueError(
+            f"Column '{unix_time_col}' is required for chronological splitting."
+        )
 
     sort_cols = [unix_time_col]
     if id_col in df.columns:
@@ -78,7 +83,8 @@ def temporal_train_val_split(
         cold_start_cards = len(val_cards - train_cards)
 
     logger.info(
-        "Chronological split complete: train=%s rows | val=%s rows (val_size=%.2f, cutoff=%s, cold_start_cards=%d)",
+        "Chronological split complete: train=%s rows | val=%s rows "
+        "(val_size=%.2f, cutoff=%s, cold_start_cards=%d)",
         f"{len(train_df):,}",
         f"{len(val_df):,}",
         val_size,
