@@ -8,18 +8,22 @@ authors = [
 ]
 requires-python = ">=3.14"
 dependencies = [
+    "fastapi>=0.165.2",
     "gdown>=5.2.0",
     "numpy>=2.1.0",
     "pandas>=2.2.3",
     "psycopg[binary]>=3.3.9",
     "pyarrow>=18.0.0",
+    "pydantic>=2.14.4",
     "pyyaml>=6.0.2",
     "ruff>=0.17.3",
     "sqlalchemy>=2.1.10",
+    "uvicorn[standard]>=0.56.0",
 ]
 
 [dependency-groups]
 dev = [
+    "httpx>=0.29.0",
     "ipykernel>=6.29.5",
     "matplotlib>=3.9.2",
     "pytest>=8.3.3",

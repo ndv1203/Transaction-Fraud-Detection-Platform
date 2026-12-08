@@ -109,14 +109,16 @@ class DatabaseManager:
     def init_schema(self, schema_path: str | Path = SCHEMA_SQL_PATH) -> None:
         """Execute the 3-tier PostgreSQL DDL script against the database.
 
+        Uses `exec_driver_sql` so PostgreSQL `::type` casts and multi-statement
+        DDL blocks are sent directly to `psycopg` without SQLAlchemy `:param`
+        parsing.
+
         Args:
             schema_path: Path to the SQL DDL script (`database/schema.sql`).
         """
-        from sqlalchemy import text
-
         ddl = load_schema_sql(schema_path)
         with self.engine.begin() as conn:
-            conn.execute(text(ddl))
+            conn.exec_driver_sql(ddl)
         logger.info("Initialized 3-tier PostgreSQL schema from %s.", schema_path)
 
     def dispose(self) -> None:
