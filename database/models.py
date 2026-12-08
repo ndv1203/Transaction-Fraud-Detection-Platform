@@ -64,6 +64,7 @@ class RawIngestionBatch:
     __tablename__ = "ingestion_batches"
 
     def to_dict(self) -> dict[str, Any]:
+        """Serialize the entity to a dictionary."""
         return asdict(self)
 
 
@@ -84,6 +85,7 @@ class RawTransaction:
     __tablename__ = "raw_transactions"
 
     def to_dict(self) -> dict[str, Any]:
+        """Serialize the entity to a dictionary."""
         return asdict(self)
 
 
@@ -113,6 +115,7 @@ class CoreCard:
     __tablename__ = "cards"
 
     def to_dict(self) -> dict[str, Any]:
+        """Serialize the entity to a dictionary."""
         return asdict(self)
 
 
@@ -129,6 +132,7 @@ class CoreMerchant:
     __tablename__ = "merchants"
 
     def to_dict(self) -> dict[str, Any]:
+        """Serialize the entity to a dictionary."""
         return asdict(self)
 
 
@@ -154,6 +158,7 @@ class CoreTransaction:
     __tablename__ = "transactions"
 
     def to_dict(self) -> dict[str, Any]:
+        """Serialize the entity to a dictionary."""
         return asdict(self)
 
 
@@ -170,6 +175,7 @@ class CoreTransactionLabel:
     __tablename__ = "transaction_labels"
 
     def to_dict(self) -> dict[str, Any]:
+        """Serialize the entity to a dictionary."""
         return asdict(self)
 
 
@@ -201,6 +207,7 @@ class CoreTransactionFeature:
     __tablename__ = "transaction_features"
 
     def to_dict(self) -> dict[str, Any]:
+        """Serialize the entity to a dictionary."""
         return asdict(self)
 
 
@@ -221,6 +228,7 @@ class CoreFraudPrediction:
     __tablename__ = "fraud_predictions"
 
     def to_dict(self) -> dict[str, Any]:
+        """Serialize the entity to a dictionary."""
         return asdict(self)
 
 
@@ -241,6 +249,7 @@ class CoreFraudAlert:
     __tablename__ = "fraud_alerts"
 
     def to_dict(self) -> dict[str, Any]:
+        """Serialize the entity to a dictionary."""
         return asdict(self)
 
 
@@ -269,6 +278,14 @@ class AnalyticsDimTime:
 
     @classmethod
     def from_datetime(cls, dt: datetime) -> AnalyticsDimTime:
+        """Build an `AnalyticsDimTime` dimension row from a datetime object.
+
+        Args:
+            dt: Transaction timestamp.
+
+        Returns:
+            Populated `AnalyticsDimTime` instance with `YYYYMMDDHH` key.
+        """
         time_key = int(dt.strftime("%Y%m%d%H"))
         dow = dt.weekday()
         hour = dt.hour
@@ -284,6 +301,10 @@ class AnalyticsDimTime:
             is_weekend=(dow >= 5),
             is_night_window=(hour >= 22 or hour <= 3),
         )
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize the dimension entity to a dictionary."""
+        return asdict(self)
 
 
 @dataclass
@@ -302,6 +323,10 @@ class AnalyticsDimCard:
     __schema__ = "analytics"
     __tablename__ = "dim_cards"
 
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize the dimension entity to a dictionary."""
+        return asdict(self)
+
 
 @dataclass
 class AnalyticsDimMerchant:
@@ -314,6 +339,10 @@ class AnalyticsDimMerchant:
     __schema__ = "analytics"
     __tablename__ = "dim_merchants"
 
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize the dimension entity to a dictionary."""
+        return asdict(self)
+
 
 @dataclass
 class AnalyticsDimCategory:
@@ -325,6 +354,10 @@ class AnalyticsDimCategory:
 
     __schema__ = "analytics"
     __tablename__ = "dim_categories"
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize the dimension entity to a dictionary."""
+        return asdict(self)
 
 
 @dataclass
@@ -348,3 +381,7 @@ class AnalyticsFactTransaction:
 
     __schema__ = "analytics"
     __tablename__ = "fact_transactions"
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize the fact entity to a dictionary."""
+        return asdict(self)
