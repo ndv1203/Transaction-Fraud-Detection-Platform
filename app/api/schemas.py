@@ -22,10 +22,9 @@ class AlertStatus(StrEnum):
     """Workflow lifecycle statuses for fraud analyst alert review."""
 
     NEW = "NEW"
-    UNDER_REVIEW = "UNDER_REVIEW"
+    INVESTIGATING = "INVESTIGATING"
     CONFIRMED_FRAUD = "CONFIRMED_FRAUD"
     FALSE_POSITIVE = "FALSE_POSITIVE"
-    CLOSED = "CLOSED"
 
 
 class DetectionMethod(StrEnum):

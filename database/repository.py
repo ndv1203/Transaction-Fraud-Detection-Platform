@@ -30,7 +30,7 @@ from database.models import (
 )
 
 VALID_ALERT_STATUSES: frozenset[str] = frozenset(
-    {"NEW", "UNDER_REVIEW", "CONFIRMED_FRAUD", "FALSE_POSITIVE", "CLOSED"}
+    {"NEW", "INVESTIGATING", "CONFIRMED_FRAUD", "FALSE_POSITIVE"}
 )
 
 
@@ -218,7 +218,10 @@ class PostgresQueries:
         JOIN core.transactions t ON t.transaction_id = a.transaction_id
         JOIN core.cards c ON c.card_id = t.card_id
         JOIN core.merchants m ON m.merchant_id = t.merchant_id
-        WHERE (:alert_status IS NULL OR a.alert_status = :alert_status)
+        WHERE (
+            CAST(:alert_status AS VARCHAR) IS NULL
+            OR a.alert_status = CAST(:alert_status AS VARCHAR)
+        )
         ORDER BY a.created_at DESC
         LIMIT :limit OFFSET :offset;
     """
@@ -595,8 +598,8 @@ class FraudRepository:
         """List fraud alerts joined with transaction and prediction context.
 
         Args:
-            alert_status: Optional status filter (`NEW`, `UNDER_REVIEW`,
-                `CONFIRMED_FRAUD`, `FALSE_POSITIVE`, `CLOSED`).
+            alert_status: Optional status filter (`NEW`, `INVESTIGATING`,
+                `CONFIRMED_FRAUD`, `FALSE_POSITIVE`).
             limit: Maximum number of alerts to return.
             offset: Pagination offset.
 
