@@ -38,3 +38,9 @@ reports/metrics/*
 *.db
 *.sqlite
 *.sqlite3
+
+# Frontend build artifacts & dependencies
+app/ui/node_modules/
+app/ui/dist/
+app/ui/.env
+app/ui/.env.local
